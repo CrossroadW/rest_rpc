@@ -121,57 +121,5 @@ dummy1 get_dummy(rpc_conn conn, dummy1 d) { return d; }
 
 int main() {
   //  benchmark_test();
-  rpc_server server(9000, std::thread::hardware_concurrency(), 3600);
-
-  dummy d;
-  server.register_handler("add", &dummy::add, &d);
-
-  server.register_handler("get_dummy", get_dummy);
-
-  server.register_handler("translate", translate);
-  server.register_handler("hello", hello);
-  server.register_handler("get_person_name", get_person_name);
-  server.register_handler("get_person", get_person);
-  server.register_handler("upload", upload);
-  server.register_handler("download", download);
-  server.register_handler("get_name", get_name);
-  server.register_handler("delay_echo", delay_echo);
-  server.register_handler("echo", echo);
-  server.register_handler("get_int", get_int);
-
-  server.register_handler("publish_by_token", [&server](rpc_conn conn,
-                                                        std::string key,
-                                                        std::string token,
-                                                        std::string val) {
-    server.publish_by_token(std::move(key), std::move(token), std::move(val));
-  });
-
-  server.register_handler("publish",
-                          [&server](rpc_conn conn, std::string key,
-                                    std::string token, std::string val) {
-                            server.publish(std::move(key), std::move(val));
-                          });
-  server.set_network_err_callback(
-      [](std::shared_ptr<connection> conn, std::string reason) {
-        std::cout << "remote client address: " << conn->remote_address()
-                  << " networking error, reason: " << reason << "\n";
-      });
-
-  bool stop = false;
-  std::thread thd([&server, &stop] {
-    person p{1, "tom", 20};
-    while (!stop) {
-      server.publish("key", "hello subscriber");
-      auto list = server.get_token_list();
-      for (auto &token : list) {
-        server.publish_by_token("key", token, p);
-        server.publish_by_token("key1", token, "hello subscriber1");
-      }
-      std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    }
-  });
-
-  server.run();
-  stop = true;
-  thd.join();
+  test_ssl();
 }

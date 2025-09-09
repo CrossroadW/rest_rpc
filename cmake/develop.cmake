@@ -2,12 +2,12 @@
 option(BUILD_EXAMPLES "Build examples" ON)
 
 # unit test
-option(BUILD_UNIT_TESTS "Build unit tests" ON)
+option(BUILD_UNIT_TESTS "Build unit tests" OFF)
 if(BUILD_UNIT_TESTS)
     enable_testing()
 endif()
 
-SET(ENABLE_SSL OFF)
+SET(ENABLE_SSL ON)
 SET(ENABLE_JAVA OFF)
 
 add_definitions(-DMSGPACK_NO_BOOST)
