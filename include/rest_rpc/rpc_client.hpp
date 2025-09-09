@@ -96,16 +96,8 @@ public:
   }
 
   ~rpc_client() {
-    std::promise<void> promise;
-    asio::post(ios_, [this, &promise] {
-      close();
-      stop_client_ = true;
-      //      std::error_code ec;
-      deadline_.cancel();
-      promise.set_value();
-    });
-    promise.get_future().wait();
-    stop();
+    ios_.stop();
+      stop();
   }
 
   void run() {
