@@ -41,8 +41,7 @@ public:
 
     asio::io_context &get_io_service() {
         asio::io_context &io_service = *io_services_[next_io_service_];
-        ++next_io_service_;
-        if (next_io_service_ == io_services_.size()) {
+        if (++next_io_service_ == io_services_.size()) {
             next_io_service_ = 0;
         }
         return io_service;

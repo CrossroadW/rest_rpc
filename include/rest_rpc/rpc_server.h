@@ -80,12 +80,12 @@ public:
   }
 
   template <typename T> void publish(const std::string &key, T data) {
-    publish(key, "", std::move(data));
+    do_publish(key, "", std::move(data));
   }
 
   template <typename T>
   void publish_by_token(const std::string &key, std::string token, T data) {
-    publish(key, std::move(token), std::move(data));
+    do_publish(key, std::move(token), std::move(data));
   }
 
   std::set<std::string> get_token_list() {
@@ -181,7 +181,7 @@ private:
     }
   }
   template <typename T>
-  void publish(std::string key, std::string token, T data) {
+  void do_publish(std::string key, std::string token, T data) {
     {
       std::unique_lock<std::mutex> lock(sub_mtx_);
       if (sub_map_.empty())

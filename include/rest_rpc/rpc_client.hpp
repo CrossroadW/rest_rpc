@@ -118,6 +118,7 @@ public:
 
     ~rpc_client() {
         ios_.stop();
+
         stop();
     }
 
@@ -178,7 +179,7 @@ public:
                                               return has_connected_.load();
                                           });
         has_wait_ = false;
-        return result;
+        return has_connected_;
     }
 
     void enable_auto_reconnect(bool enable = true) {
@@ -517,7 +518,7 @@ private:
                             return;
                         }
 
-                        ::free((char *)outbox_.front().content.data());
+                        ::free(const_cast<char *>(outbox_.front().content.data()));
                         outbox_.pop_front();
 
                         if (!outbox_.empty()) {

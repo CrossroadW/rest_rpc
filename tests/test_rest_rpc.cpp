@@ -289,6 +289,7 @@ TEST_CASE("test_client_subscribe") {
       "publish", [&server](rpc_conn conn, std::string key, std::string token,
                            std::string val) {
         CHECK(val == "hello subscriber");
+          std::cout << "hello \n";
         server.publish(std::move(key), std::move(val));
       });
   bool stop = false;

@@ -108,7 +108,7 @@ public:
 
     void publish(std::string const &key, std::string const &data) {
         auto result = msgpack_codec::pack_args_str(result_code::OK, key, data);
-        response(0, std::move(result), request_type::sub_pub);
+        response(0, std::move(data), request_type::sub_pub);
     }
 
     void set_callback(
