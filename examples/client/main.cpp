@@ -633,5 +633,4 @@ void benchmark_test() {
 int main() {
   // benchmark_test();
   test_ssl();
-  return 0;
 }

@@ -1,6 +1,7 @@
 #ifndef REST_RPC_RPC_SERVER_H_
 #define REST_RPC_RPC_SERVER_H_
 
+#include "asio/signal_set.hpp"
 #include "connection.h"
 #include "io_service_pool.h"
 #include "router.h"
