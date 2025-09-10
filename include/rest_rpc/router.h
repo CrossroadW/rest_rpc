@@ -24,38 +24,12 @@ struct route_result_t {
     std::string result;
 };
 
-template <typename Tuple, bool is_pub>
-class helper_t {
-public:
-    helper_t(Tuple &tp) : tp_(tp) {}
-
-    void operator()() {}
-
-private:
-    Tuple &tp_;
-};
-
-template <typename Tuple>
-class helper_t<Tuple, true> {
-public:
-    helper_t(Tuple &tp) : tp_(tp) {}
-
-    void operator()() {
-        auto &arg = std::get<std::tuple_size<Tuple>::value - 1>(tp_);
-        msgpack_codec codec;
-        arg = codec.unpack<std::string>(arg.data(), arg.size());
-    }
-
-private:
-    Tuple &tp_;
-};
 
 class router : asio::noncopyable {
 public:
     template <bool is_pub = false, typename Function>
     void register_handler(std::string const &name, Function f, bool pub = false) {
-        uint32_t key = MD5::MD5Hash32(name.data());
-        if (key2func_name_.find(key) != key2func_name_.end()) {
+        if (uint32_t key = MD5::MD5Hash32(name.data()); key2func_name_.contains(key)) {
             throw std::invalid_argument("duplicate registration key !");
         } else {
             key2func_name_.emplace(key, name);
@@ -65,8 +39,7 @@ public:
 
     template <bool is_pub = false, typename Function, typename Self>
     void register_handler(std::string const &name, Function const &f, Self *self) {
-        uint32_t key = MD5::MD5Hash32(name.data());
-        if (key2func_name_.find(key) != key2func_name_.end()) {
+        if (uint32_t key = MD5::MD5Hash32(name.data()); key2func_name_.contains(key)) {
             throw std::invalid_argument("duplicate registration key !");
         } else {
             key2func_name_.emplace(key, name);
@@ -81,8 +54,7 @@ public:
     }
 
     std::string get_name_by_key(uint32_t key) {
-        auto it = key2func_name_.find(key);
-        if (it != key2func_name_.end()) {
+        if (auto it = key2func_name_.find(key); it != key2func_name_.end()) {
             return it->second;
         }
         return std::to_string(key);
@@ -94,8 +66,7 @@ public:
         std::string result;
         try {
             msgpack_codec codec;
-            auto it = map_invokers_.find(key);
-            if (it == map_invokers_.end()) {
+            if (auto it = map_invokers_.find(key); it == map_invokers_.end()) {
                 result = codec.pack_args_str(result_code::FAIL,
                                              "unknown function: " + get_name_by_key(key));
                 route_result.ec = router_error::no_such_function;
@@ -127,56 +98,45 @@ private:
     router(router const &) = delete;
     router(router &&) = delete;
 
-    template <typename F, size_t... I, typename... Args>
-    static typename std::result_of<F(std::weak_ptr<connection>, Args...)>::type
-    call_helper(F const &f, std::index_sequence<I...> const &, std::tuple<Args...> tup,
-                std::weak_ptr<connection> ptr) {
-        return f(ptr, std::move(std::get<I>(tup))...);
-    }
-
     template <typename F, typename... Args>
-    static typename std::enable_if<std::is_void<
-        typename std::result_of<F(std::weak_ptr<connection>, Args...)>::type>::value>::type
-    call(F const &f, std::weak_ptr<connection> ptr, std::string &result, std::tuple<Args...> tp) {
-        call_helper(f, std::make_index_sequence<sizeof...(Args)>{}, std::move(tp), ptr);
-        result = msgpack_codec::pack_args_str(result_code::OK);
-    }
-
-    template <typename F, typename... Args>
-    static typename std::enable_if<!std::is_void<
-        typename std::result_of<F(std::weak_ptr<connection>, Args...)>::type>::value>::type
-    call(F const &f, std::weak_ptr<connection> ptr, std::string &result, std::tuple<Args...> tp) {
-        auto r = call_helper(f, std::make_index_sequence<sizeof...(Args)>{}, std::move(tp), ptr);
-        msgpack_codec codec;
-        result = msgpack_codec::pack_args_str(result_code::OK, r);
-    }
-
-    template <typename F, typename Self, size_t... Indexes, typename... Args>
-    static typename std::result_of<F(Self, std::weak_ptr<connection>, Args...)>::type
-    call_member_helper(F const &f, Self *self, std::index_sequence<Indexes...> const &,
-                       std::tuple<Args...> tup,
-                       std::weak_ptr<connection> ptr = std::shared_ptr<connection>{nullptr}) {
-        return (*self.*f)(ptr, std::move(std::get<Indexes>(tup))...);
+    static void call(F const &f, std::weak_ptr<connection> ptr, std::string &result,
+                     std::tuple<Args...> tp) {
+        if constexpr (std::is_void_v<std::invoke_result_t<F, std::weak_ptr<connection>, Args...>>) {
+            std::apply([&]<typename... T0>(
+                           T0 &&...args) { std::invoke(f, ptr, std::forward<T0>(args)...); },
+                       std::move(tp));
+            result = msgpack_codec::pack_args_str(result_code::OK);
+        } else {
+            auto result_val = std::apply(
+                [&]<typename... T0>(T0 &&...args) {
+                    return std::invoke(f, ptr, std::forward<T0>(args)...);
+                },
+                std::move(tp));
+            result = msgpack_codec::pack_args_str(result_code::OK, result_val);
+        }
     }
 
     template <typename F, typename Self, typename... Args>
-    static typename std::enable_if<std::is_void<
-        typename std::result_of<F(Self, std::weak_ptr<connection>, Args...)>::type>::value>::type
-    call_member(F const &f, Self *self, std::weak_ptr<connection> ptr, std::string &result,
-                std::tuple<Args...> tp) {
-        call_member_helper(f, self, typename std::make_index_sequence<sizeof...(Args)>{},
-                           std::move(tp), ptr);
-        result = msgpack_codec::pack_args_str(result_code::OK);
-    }
-
-    template <typename F, typename Self, typename... Args>
-    static typename std::enable_if<!std::is_void<
-        typename std::result_of<F(Self, std::weak_ptr<connection>, Args...)>::type>::value>::type
-    call_member(F const &f, Self *self, std::weak_ptr<connection> ptr, std::string &result,
-                std::tuple<Args...> tp) {
-        auto r = call_member_helper(f, self, typename std::make_index_sequence<sizeof...(Args)>{},
-                                    std::move(tp), ptr);
-        result = msgpack_codec::pack_args_str(result_code::OK, r);
+    static void call_member(F const &f, Self *self, std::weak_ptr<connection> ptr,
+                            std::string &result, std::tuple<Args...> tp) {
+        if constexpr (std::is_void_v<
+                          std::invoke_result_t<F, Self *, std::weak_ptr<connection>, Args...>>) {
+            // void 返回值的情况
+            std::apply(
+                [&]<typename... T0>(T0 &&...args) {
+                    std::invoke(f, self, ptr, std::forward<T0>(args)...);
+                },
+                std::move(tp));
+            result = msgpack_codec::pack_args_str(result_code::OK);
+        } else {
+            // 非 void 返回值的情况
+            auto invoke_result = std::apply(
+                [&]<typename... T0>(T0 &&...args) {
+                    return std::invoke(f, self, ptr, std::forward<T0>(args)...);
+                },
+                std::move(tp));
+            result = msgpack_codec::pack_args_str(result_code::OK, invoke_result);
+        }
     }
 
     template <bool is_pub, typename Function>
@@ -187,7 +147,12 @@ private:
             msgpack_codec codec;
             try {
                 auto tp = codec.unpack<args_tuple>(str.data(), str.size());
-                helper_t<args_tuple, is_pub>{tp}();
+                if constexpr (is_pub) {
+                    auto &last_arg =
+                        std::get<std::tuple_size_v<std::decay_t<decltype(tp)>> - 1>(tp);
+                    last_arg =
+                        msgpack_codec{}.unpack<std::string>(last_arg.data(), last_arg.size());
+                }
                 call(f, conn, result, std::move(tp));
             } catch (std::invalid_argument &e) {
                 result = codec.pack_args_str(result_code::FAIL, e.what());
@@ -205,7 +170,12 @@ private:
             msgpack_codec codec;
             try {
                 auto tp = codec.unpack<args_tuple>(str.data(), str.size());
-                helper_t<args_tuple, is_pub>{tp}();
+                if constexpr (is_pub) {
+                    auto &last_arg =
+                        std::get<std::tuple_size_v<std::decay_t<decltype(tp)>> - 1>(tp);
+                    last_arg =
+                        msgpack_codec{}.unpack<std::string>(last_arg.data(), last_arg.size());
+                }
                 call_member(f, self, conn, result, std::move(tp));
             } catch (std::invalid_argument &e) {
                 result = codec.pack_args_str(result_code::FAIL, e.what());

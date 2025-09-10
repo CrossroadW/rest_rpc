@@ -18,14 +18,13 @@ struct ssl_configure {
     std::string key_file;
 };
 
-class connection : public std::enable_shared_from_this<connection>, private asio::noncopyable {
+class connection : public std::enable_shared_from_this<connection>, asio::noncopyable {
 public:
     connection(asio::io_context &io_service, std::size_t timeout_seconds, router &router)
         : socket_(io_service),
           body_(INIT_BUF_SIZE),
           timer_(io_service),
           timeout_seconds_(timeout_seconds),
-          has_closed_(false),
           router_(router) {}
 
     ~connection() {
@@ -45,7 +44,7 @@ public:
     }
 
     bool has_closed() const {
-        return has_closed_;
+        return !socket_.is_open();
     }
 
     uint64_t request_id() const {
@@ -93,22 +92,35 @@ public:
         return body_;
     }
 
-    std::string remote_address() const {
-        if (has_closed_) {
-            return "";
+    uint16_t remote_port() {
+        if (!socket_.is_open()) {
+            return {};
         }
 
         asio::error_code ec;
         auto endpoint = socket_.remote_endpoint(ec);
         if (ec) {
-            return "";
+            return {};
+        }
+        return endpoint.port();
+    }
+
+    std::string remote_address() const {
+        if (!socket_.is_open()) {
+            return {};
+        }
+
+        asio::error_code ec;
+        auto endpoint = socket_.remote_endpoint(ec);
+        if (ec) {
+            return {};
         }
         return endpoint.address().to_string();
     }
 
     void publish(std::string const &key, std::string const &data) {
         auto result = msgpack_codec::pack_args_str(result_code::OK, key, data);
-        response(0, std::move(data), request_type::sub_pub);
+        response(0, std::move(result), request_type::sub_pub);
     }
 
     void set_callback(
@@ -171,7 +183,7 @@ private:
             if (!ec) {
                 // const uint32_t body_len = *((int*)(head_));
                 // req_id_ = *((std::uint64_t*)(head_ + sizeof(int32_t)));
-                rpc_header *header = (rpc_header *)(head_);
+                rpc_header *header = reinterpret_cast<rpc_header *>(head_);
                 if (header->magic != MAGIC_NUM) {
                     print("protocol error");
                     close();
@@ -268,7 +280,7 @@ private:
 
     void write() {
         auto &msg = write_queue_.front();
-        write_size_ = (uint32_t)msg.content->size();
+        write_size_ = static_cast<uint32_t>(msg.content->size());
         header_ = {MAGIC_NUM, msg.req_type, write_size_, msg.req_id};
         std::array<asio::const_buffer, 2> write_buffers;
         write_buffers[0] = asio::buffer(&header_, sizeof(rpc_header));
@@ -400,14 +412,12 @@ private:
             ssl_stream_ = nullptr;
         }
 #endif
-        if (has_closed_) {
+        if (!socket_.is_open()) {
             return;
         }
-
         asio::error_code ignored_ec;
         socket_.shutdown(tcp::socket::shutdown_both, ignored_ec);
         socket_.close(ignored_ec);
-        has_closed_ = true;
         has_shake_ = false;
     }
 
@@ -432,20 +442,15 @@ private:
     std::unique_ptr<asio::ssl::stream<asio::ip::tcp::socket &>> ssl_stream_ = nullptr;
 #endif
     bool has_shake_ = false;
-    char head_[HEAD_LEN];
+    char head_[HEAD_LEN]{};
     std::vector<char> body_;
-    std::uint64_t req_id_;
-    request_type req_type_;
-
-    rpc_header header_;
-
-    uint32_t write_size_ = 0;
-
+    std::uint64_t req_id_{};
+    request_type req_type_{};
+    rpc_header header_{};
+    uint32_t write_size_{};
     asio::steady_timer timer_;
-    std::size_t timeout_seconds_;
-    int64_t conn_id_ = 0;
-    bool has_closed_;
-
+    std::size_t timeout_seconds_{};
+    int64_t conn_id_{};
     std::deque<message_type> write_queue_;
     std::function<void(std::string, std::string, std::weak_ptr<connection>)> callback_;
     std::function<void(std::shared_ptr<connection>, std::string)> *on_net_err_ = nullptr;
